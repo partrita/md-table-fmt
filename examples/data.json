@@ -1,0 +1,24 @@
+[
+  {
+    "name": "김태윤",
+    "role": "Bioinformatics",
+    "years": 10,
+    "skills": ["Python", "R"],
+    "active": true
+  },
+  {
+    "name": "Ada Lovelace",
+    "role": "Analyst",
+    "years": 7,
+    "skills": ["SQL"],
+    "active": false
+  },
+  {
+    "name": "이순신",
+    "role": "Reviewer",
+    "years": 12,
+    "skills": [],
+    "active": true,
+    "note": "해양 | 방어"
+  }
+]
