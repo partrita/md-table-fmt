@@ -43,10 +43,10 @@ def test_csv_to_markdown_without_headers_generates_column_names():
 
 
 def test_csv_to_markdown_quoted_fields_commas_and_pipes():
-    csv_text = 'name,note\n"Kim, Taeyun","a | b"\n"multi\nline",x\n'
+    csv_text = 'name,note\n"Kim, Taeyoon","a | b"\n"multi\nline",x\n'
     md = csv_to_markdown(csv_text, headers=True)
     tables = parse_tables(md)
-    assert tables[0].rows == [["Kim, Taeyun", r"a \| b"], ["multi<br>line", "x"]]
+    assert tables[0].rows == [["Kim, Taeyoon", r"a \| b"], ["multi<br>line", "x"]]
     assert r"\|" in md
 
 
