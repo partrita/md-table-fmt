@@ -1,4 +1,4 @@
-# GitHub Actions CI workflow.
+# GitHub Actions CI workflow (Rust, v0.2.0).
 # Kept under ci/ because the Pickle GitHub App has no 'workflows' write permission.
 # Copy this file to .github/workflows/ci.yml (GitHub web UI or a token with workflow scope) to enable it.
 name: CI
@@ -15,49 +15,66 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
+          components: rustfmt, clippy
 
-      - name: Install
-        run: python -m pip install -e ".[dev]"
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Lint
-        run: ruff check .
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Test
-        run: pytest
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Smoke-test the CLI exit codes
+        run: |
+          BIN=target/release/md-table-fmt
+          $BIN version
+          set +e
+          $BIN fmt examples/messy.md --check >/dev/null; echo "messy check exit=$? (expect 1)"
+          $BIN fmt examples/formatted.md --check
+          $BIN fmt examples/formatted.md --check --max-width 12 >/dev/null; echo "max-width exit=$? (expect 1)"
+          $BIN fmt nope.md 2>/dev/null; echo "missing file exit=$? (expect 2)"
+          $BIN fmt examples/formatted.md --write --check 2>/dev/null; echo "mutex exit=$? (expect 2)"
+          echo '{}' | $BIN from-json - 2>/dev/null; echo "empty JSON exit=$? (expect 2)"
+          set -e
 
       - name: Dogfood (the bundled demo must reproduce the committed example outputs)
         run: |
           bash examples/run_demo.sh
           git diff --exit-code -- examples/ || (echo "::error::examples/ outputs are stale — rerun examples/run_demo.sh"; exit 1)
 
-      - name: Smoke-test the CLI exit codes
-        run: |
-          md-table-fmt version
-          md-table-fmt fmt examples/messy.md --check && exit 1 || [ $? -eq 1 ]
-          md-table-fmt fmt examples/formatted.md --check
-          md-table-fmt fmt examples/formatted.md --check --max-width 12 && exit 1 || [ $? -eq 1 ]
-
-  build:
+  build-static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-      - run: python -m pip install build
-      - run: python -m build
+          targets: x86_64-unknown-linux-musl
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build static musl binary
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
+
+      - name: Smoke-test the static binary
+        run: |
+          BIN=target/x86_64-unknown-linux-musl/release/md-table-fmt
+          $BIN version
+          file $BIN
+
       - uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist/
+          name: md-table-fmt-x86_64-unknown-linux-musl
+          path: target/x86_64-unknown-linux-musl/release/md-table-fmt

@@ -2,6 +2,41 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-30
+
+### Changed
+
+- **Rewritten in pure Rust** — the CLI is now a single statically linked binary (x86_64 Linux musl, 598,712 B / 0.57 MB,
+  stripped, static-pie) with **zero crate dependencies** (1 package in `Cargo.lock`; no C compiler, no Python runtime, no
+  libc needed). The v0.1.0 Python implementation remains in git history at tag `v0.1.0`.
+- CLI parity preserved 1:1: `fmt`, `from-csv`, `from-json`, `to-csv`, `to-json`, `version`, `--version`, `--help`, verbatim
+  argparse help/usage texts, argparse error messages (mutually exclusive `--write | --check | --output`, missing required
+  `FILE`, invalid int values, ignored explicit flag arguments, unrecognized arguments), stderr notes and exit codes
+  (`0` ok · `1` `--check` mismatch / width exceeded · `2` error). Verified by a **670-case Python-vs-Rust parity harness:
+  670/670 byte-identical** (stdout, stderr, exit code and generated files; 0 mismatches) — argparse surface, every
+  subcommand on files/stdin/`--output`/`--write`/`--check`, LF/CRLF/BOM/no-trailing-newline documents, fences of any
+  length, escaped pipes and code-span pipes, alignment markers, numeric columns (currencies, `%`, `1,200`, Unicode
+  digits), CSV (quotes, embedded newlines, CRLF/lone CR, BOM, blank rows, `;`/tab delimiters), JSON shapes (objects,
+  arrays, scalars, dict-of-lists, nested values, floats, NaN/Infinity, duplicate/empty headers) and seeded fuzz docs/CSVs/
+  JSON. Display widths were additionally verified for **every Unicode code point U+0000–U+10FFFF** (5/5 chunks
+  byte-identical through the real CLI).
+- In-crate CPython-compatible components: Unicode width tables generated from Python 3.12 `unicodedata` (UCD 15.0.0:
+  `Mn`/`Me`/`Cf` → 0 columns, `W`/`F` → 2 columns, `Nd` for numeric detection), JSON parser/serializer with
+  `JSONDecodeError` positions, `repr(float)` and unbounded ints (`src/json.rs`), `csv.reader`/`csv.writer` port
+  (`src/csv.rs`, excel dialect over `newline=""` record breaks, `QUOTE_MINIMAL` with `lineterminator="\n"`), and
+  `str.strip`/`repr`/`splitlines`/`Path.read_text()` universal newlines (`src/pytext.rs`).
+- Deliberate differences: long options must be spelled out in full (argparse's unambiguous-prefix abbreviation is
+  reported as `unrecognized arguments`); invalid UTF-8 on stdin is reported as a clean
+  `md-table-fmt: error: stdin: not valid UTF-8 text` error (Python 3.12 passed the raw bytes through via
+  `surrogateescape`).
+- Performance: 2.2×–4.1× faster than v0.1.0 on large documents, tables, CSV and JSON conversions; ~69× faster on `version`
+  startup (warm median of 3 runs, parity-checked on every case).
+- Python packaging removed (`pyproject.toml`, `src/md_table_fmt/`, pytest suite, `dist/`); the pytest suite was ported to
+  Rust unit + integration tests under `src/` and `tests/` (**113 tests**: 78 unit, 27 CLI, 8 example dogfood).
+  `examples/run_demo.sh` fallback switched from `python3 -m` to `target/release`/`cargo run`; example outputs verified
+  unchanged with the v0.2.0 binary. `ci/ci.yml` is now a Rust CI workflow; README updated with Rust install, benchmark
+  table and parity notes.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

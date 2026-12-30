@@ -2,42 +2,60 @@
 
 [![CI](https://github.com/partrita/md-table-fmt/actions/workflows/ci.yml/badge.svg)](https://github.com/partrita/md-table-fmt/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/partrita/md-table-fmt?color=blue)](https://github.com/partrita/md-table-fmt/releases)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB.svg?logo=python&logoColor=white)](pyproject.toml)
-[![dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](pyproject.toml)
+[![Rust 1.80+](https://img.shields.io/badge/rust-1.80%2B-orange.svg?logo=rust&logoColor=white)](Cargo.toml)
+[![zero dependencies](https://img.shields.io/badge/crate%20dependencies-zero-brightgreen.svg)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-**Align Markdown tables so Hangul, Chinese and Japanese text actually line up — then convert CSV/JSON to tables and back, from one zero-dependency CLI.**
+**Align Markdown tables so Hangul, Chinese and Japanese text actually line up — then convert CSV/JSON to tables and back, from one zero-dependency static binary.**
 
-`md-table-fmt` is a zero-dependency Python 3.10+ CLI for pipe Markdown tables:
+`md-table-fmt` is a zero-dependency Rust CLI for pipe Markdown tables:
 
 - **`fmt`** — re-align every pipe table outside code fences with exact display widths computed from
-  `unicodedata.east_asian_width` (한글/漢字/カナ full-width = 2 columns, combining marks = 0).
+  Unicode East Asian Width (한글/漢字/カナ full-width = 2 columns, combining marks = 0).
   Alignment markers (`:---`, `:---:`, `---:`) are preserved; `--align-numbers` right-aligns numeric columns;
   `--check` fails CI when a table is not aligned or a column exceeds `--max-width N`.
 - **`from-csv`** — CSV/TSV → aligned Markdown table (quoted fields, commas, pipes escaped, newlines → `<br>`).
 - **`from-json`** — array of objects / arrays / scalars / dict-of-lists → aligned Markdown table, `--columns` to pick and order columns.
 - **`to-csv` / `to-json`** — pick the Nth table (`--table INDEX`) and export CSV or a JSON array of objects.
 
-- **Zero runtime dependencies** — Python 3.10+ standard library only
-- **CJK-width aware** — `한글`, `東京`, `旗舰店`, full-width punctuation count as 2 columns
+- **Zero crate dependencies** — one static binary with zero crate dependencies (`Cargo.lock` has 1 package); no Python, no libc, no config files
+- **CJK-width aware** — `한글`, `東京`, `旗舰店`, full-width punctuation count as 2 columns (Unicode tables generated from Python 3.12 `unicodedata`, UCD 15.0.0)
 - **Code-aware** — tables inside ```` ``` ```` / `~~~` fences are untouched; `\|` never splits a cell; pipes inside `` `code spans` `` stay in the cell
 - **Idempotent** — running `fmt` twice is a no-op, so `git diff --exit-code` works as a CI dogfood test
 - **CI-ready** — `0` ok · `1` `--check` mismatch / width exceeded · `2` error
 
+`md-table-fmt` **v0.2.0 is a pure Rust rewrite (single static binary)**: same commands, same reports, same exit codes and
+byte-identical output to v0.1.0 (version string aside), verified by a 670-case Python-vs-Rust parity harness (670/670
+byte-identical) plus a full-codepoint width check covering all 1,112,064 Unicode scalar values. The v0.1.0 Python
+implementation is preserved at git tag `v0.1.0`.
+
+<sub>v0.2.0 drops the Python runtime and has no crate dependencies at all (1 package in `Cargo.lock`; Unicode width tables,
+the JSON parser/serializer and the CSV reader/writer are in-crate). The release asset is a statically linked x86_64 Linux
+musl binary (598,712 B / 0.57 MB, stripped).</sub>
+
 ## Install
 
-No install needed — run straight from git with [`uvx`](https://docs.astral.sh/uv/):
+**Prebuilt static binary (Linux x86_64, musl — no libc, no Python):** download the
+`md-table-fmt-x86_64-unknown-linux-musl` asset from the
+[v0.2.0 release](https://github.com/partrita/md-table-fmt/releases/tag/v0.2.0), `chmod +x` it and run it:
 
 ```bash
-uvx --from git+https://github.com/partrita/md-table-fmt \
-  md-table-fmt fmt README.md --check
+curl -LO https://github.com/partrita/md-table-fmt/releases/download/v0.2.0/md-table-fmt-x86_64-unknown-linux-musl
+chmod +x md-table-fmt-x86_64-unknown-linux-musl
+mv md-table-fmt-x86_64-unknown-linux-musl ~/.local/bin/md-table-fmt
+md-table-fmt version
 ```
 
-Or install it:
+**From source** (Rust 1.80+):
 
 ```bash
-pip install git+https://github.com/partrita/md-table-fmt
-# PyPI release is planned — until then install from git (or clone + pip install -e .)
+git clone https://github.com/partrita/md-table-fmt && cd md-table-fmt
+cargo build --release                                   # target/release/md-table-fmt
+# or install into ~/.cargo/bin:
+cargo install --path .
+# or a static musl build:
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 ## Quick start
@@ -221,7 +239,7 @@ md-table-fmt from-csv FILE|- [--delimiter CHAR] [--headers] [--output FILE]
 | `--headers` | first CSV row becomes the table header; without it headers are `Column 1`, `Column 2`, ... |
 | `--output FILE` | write to `FILE` instead of stdout |
 
-RFC 4180-style quoting via Python's `csv` module. A UTF-8 BOM is stripped, fully empty rows are dropped, short rows are padded,
+RFC 4180-style quoting via an in-crate port of CPython's `csv` module (excel dialect: `"` quoting, doubled quotes, `\r\n`/`\n`/`\r` record breaks, embedded newlines kept). A UTF-8 BOM is stripped, fully empty rows are dropped, short rows are padded,
 and pipes in cells are escaped (`|` → `\|`) while embedded newlines become `<br>`.
 
 ## `from-json`
@@ -267,9 +285,61 @@ duplicate header names get ` (2)`, ` (3)` suffixes and an empty header becomes `
 | `1` | `fmt --check` found a misaligned table or a column wider than `--max-width`; `fmt` (format mode) found a `--max-width` violation (nothing written) |
 | `2` | error — missing file, unreadable input, invalid JSON/CSV, empty input, bad `--table` index, invalid option, unwritable output |
 
+## Benchmark (Python v0.1.0 vs Rust v0.2.0)
+
+Warm median of 3 runs after one warm-up, stdout/stderr/exit code verified byte-identical on every case (same seed and
+datasets under `work/rust-migration/scratch` during the migration; scripts kept with the migration notes). Datasets:
+`docs_big.md` (2.0 MB, 1,500 tables × 8 cols × 12 rows + code fences), `table_big.md` (60,000 rows × 6 cols, 3.9 MB),
+`data_big.csv` (150,000 rows × 8 cols, 12.2 MB), `data_big.json` (60,000 objects, 9.4 MB).
+
+| Workload | Python v0.1.0 | Rust v0.2.0 | Speed-up |
+|---|---:|---:|---:|
+| `fmt docs_big.md` (2.0 MB, 1,500 tables) | 0.5146 s | 0.1391 s | **3.70×** |
+| `fmt docs_big.md --align-numbers` | 0.5262 s | 0.1433 s | **3.67×** |
+| `fmt docs_big.md --check` (exit 1) | 0.5009 s | 0.1434 s | **3.49×** |
+| `fmt docs_big.md --check --max-width 16` (exit 1) | 0.5007 s | 0.1454 s | **3.44×** |
+| `fmt table_big.md` (60,000 rows, 3.9 MB) | 1.1117 s | 0.3097 s | **3.59×** |
+| `fmt table_big.md --align-numbers` | 1.0968 s | 0.3086 s | **3.55×** |
+| `fmt table_big.md --check` (exit 1) | 1.1129 s | 0.3183 s | **3.50×** |
+| `fmt table_big.md --align-numbers --output out.md` | 1.1540 s | 0.3375 s | **3.42×** |
+| `from-csv data_big.csv --headers` (150,000 rows, 12.2 MB) | 4.2850 s | 1.2064 s | **3.55×** |
+| `from-csv data_big.csv --headers --output out_csv.md` | 4.4193 s | 1.2383 s | **3.57×** |
+| `from-json data_big.json` (60,000 objects, 9.4 MB) | 1.7755 s | 0.4341 s | **4.09×** |
+| `from-json data_big.json --columns name,role,years,city,score` | 1.1380 s | 0.3168 s | **3.59×** |
+| `to-csv table_big.md` (60,000 rows) | 0.4103 s | 0.1865 s | **2.20×** |
+| `to-json table_big.md` (60,000 rows) | 0.6212 s | 0.2342 s | **2.65×** |
+| `version` (process startup) | 0.0349 s | 0.0005 s | **69.12×** |
+
+## Parity with v0.1.0
+
+- A Python-vs-Rust parity harness (`parity_results_md_table_fmt.json`, kept with the migration notes) ran **670 cases**
+  comparing stdout, stderr, exit code and every generated file: **670/670 byte-identical, 0 mismatches**. Cases cover the
+  full argparse surface (help texts, `--version`, invalid choices, missing required arguments, mutually exclusive
+  `--write/--check/--output`, invalid int values, ignored explicit flag arguments, unknown arguments, `--`), every
+  subcommand on files/stdin/`--output`/`--write`/`--check`, CRLF/LF/BOM/no-trailing-newline documents, code fences
+  (` ``` ` / `~~~`, longer fences, indented fences, unclosed fences), escaped pipes and code-span pipes, alignment
+  markers, numeric-column detection (currencies, `%`, `1,200`, Unicode digits), ragged rows, malformed delimiter rows,
+  CSV (quotes, embedded newlines, CRLF/lone CR, BOM, blank rows, `;` and tab delimiters), JSON shapes (objects, arrays,
+  scalars, dict-of-lists, nested values, floats, NaN/Infinity, duplicate/empty headers, dotted column names) and 40 seeded
+  fuzz documents × 6 invocations + 30 fuzz CSVs × 2 + 25 fuzz JSON documents.
+- Display widths were additionally checked across **every Unicode code point** (U+0000–U+10FFFF, 5 chunks, 8.9 MB of
+  one-column tables through the real CLI): **5/5 chunks byte-identical** (`parity_results_md_table_fmt_width.json`).
+- In-crate CPython-compatible components: Unicode width tables generated from Python 3.12 `unicodedata` (UCD 15.0.0),
+  JSON parser/serializer with `JSONDecodeError` positions, `repr(float)` and unbounded ints (`src/json.rs`), `csv.reader`/
+  `csv.writer` port (excel dialect, `newline=""` record breaks; `src/csv.rs`), `str.strip`/`repr`/`splitlines`/
+  `Path.read_text()` universal newlines (`src/pytext.rs`), and the `NUMERIC_RE`/`SETEXT`-style checks written without
+  regex using the Unicode `Nd` digit table.
+- Deliberate differences: long options must be spelled out in full — argparse's unambiguous-prefix abbreviation is not
+  supported and is reported as `unrecognized arguments`; invalid UTF-8 on stdin is reported as
+  `md-table-fmt: error: stdin: not valid UTF-8 text` (Python 3.12 passes raw bytes through via `surrogateescape`).
+- CLI input newlines match v0.1.0 exactly: files are read with `Path.read_text()` universal newlines (CRLF/CR → LF),
+  while stdin is read verbatim (Python's `sys.stdin.read()` does not translate CRLF), and CRLF detection inside
+  `format_document` is exercised by the library tests.
+
 ## CI
 
-A ready-to-use GitHub Actions workflow lives at [`ci/ci.yml`](ci/ci.yml) (Python 3.10–3.13, `ruff`, `pytest`, demo diff, build).
+A ready-to-use GitHub Actions workflow lives at [`ci/ci.yml`](ci/ci.yml) (Rust: `cargo fmt --check`, `clippy -D warnings`,
+`cargo test`, release build, CLI exit-code smoke tests, example dogfood diff, static x86_64-musl build + artifact).
 GitHub Apps without `workflows` permission cannot push `.github/workflows/`, so copy it from the GitHub web UI:
 
 ```bash
@@ -285,12 +355,27 @@ Then gate your docs with:
 ## Development
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-pytest            # test suite
-ruff check .      # lint
-bash examples/run_demo.sh   # regenerate the committed example outputs
-uv build          # wheel + sdist
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked        # 113 tests (78 unit + 27 CLI integration + 8 example dogfood)
+cargo build --release
+bash examples/run_demo.sh  # regenerate the committed example outputs (uses target/release binary by default)
 ```
+
+## How this project is tested
+
+- Width: East Asian wide/full-width = 2, combining marks & format characters = 0, escaped pipe = 1 column, plus the
+  full-codepoint CLI parity check against Python's `unicodedata`.
+- Table parsing: optional outer pipes, escaped pipes (`\|`, `\\|`), code spans (matching backtick-run length),
+  fenced code blocks of any fence length, alignment markers, ragged rows padded/truncated, numeric-column detection.
+- Formatting: left/center/right/default padding, minimum width 3, delimiter row stretching, `--align-numbers` respecting
+  explicit alignment, idempotence, LF/CRLF/no-trailing-newline preservation, byte-for-byte text outside tables.
+- Conversions: CSV quoting/BOM/blank rows/ragged rows/delimiters (`,` `;` tab), JSON object/array/scalar/dict-of-lists
+  shapes, nested values, `--columns`, duplicate/empty header handling, round-trips.
+- CLI (real binary): exit codes (`0`/`1`/`2`), `--check` report and `--max-width`, `--write`/`--output`/stdin, unwritable
+  output, invalid UTF-8 file, argparse error texts.
+- Dogfood: the committed `examples/formatted.md`, `from_csv.md`, `from_json.md`, `to_json.json` and `to_csv.csv` must match
+  fresh runs byte-for-byte, and `examples/run_demo.sh` must succeed.
 
 ## License
 

@@ -8,8 +8,10 @@ if [ -n "${MD_TABLE_FMT_BIN:-}" ]; then
   BIN="$MD_TABLE_FMT_BIN"
 elif command -v md-table-fmt >/dev/null 2>&1; then
   BIN="md-table-fmt"
+elif [ -x target/release/md-table-fmt ]; then
+  BIN="target/release/md-table-fmt"
 else
-  BIN="python3 -m md_table_fmt"
+  BIN="cargo run --quiet --release --"
 fi
 
 run() {
